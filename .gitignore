@@ -45,4 +45,4 @@ DerivedData/
 *.xcscmblueprint
 
 # Repo-specific local tooling
-.revyl/config.yaml
+.revyl/
