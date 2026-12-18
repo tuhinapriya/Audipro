@@ -15,7 +15,7 @@ This is the backend only. The authoritative consumer and worker contract is in t
 | ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `AUTH_ISSUER`          | For consumer access         | Exact HTTPS OIDC issuer URL; it must expose discovery and signing keys.                                  |
 | `AUTH_AUDIENCE`        | For consumer access         | Exact intended JWT `aud` for this application.                                                           |
-| `WORKER_API_KEY`       | For worker calls            | Shared random secret, at least 32 characters; generate at least 256 bits with a secure random generator. |
+| `WORKER_API_KEY`       | For worker calls            | Shared random secret, 32-4096 characters with no whitespace; generate at least 256 bits with a secure random generator. |
 | `R2_ACCOUNT_ID`        | For completion and playback | Cloudflare's 32-hex-character account ID.                                                                |
 | `R2_BUCKET`            | For completion and playback | Private R2 bucket name.                                                                                  |
 | `R2_ACCESS_KEY_ID`     | For completion and playback | R2 S3 credential with read/HEAD access to the bucket.                                                    |

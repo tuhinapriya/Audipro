@@ -20,6 +20,10 @@ def utf16_length(value):
     return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
 
 
+def utf8_size(value):
+    return len(value.encode("utf-8"))
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -35,7 +39,7 @@ class WorkerAPI:
 
     def post(self, endpoint, payload):
         raw = json.dumps(payload, ensure_ascii=False)
-        if utf16_length(raw) > 16384:
+        if utf8_size(raw) > 16384:
             raise PayloadRejected("Worker API payload too large")
         try:
             data = raw.encode("utf-8")
