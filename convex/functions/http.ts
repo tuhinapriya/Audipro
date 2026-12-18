@@ -3,8 +3,10 @@ import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Infer } from "convex/values";
 import type { activeStatus, manifest as manifestValidator } from "./schema";
+import { r2Config, workerApiKey } from "./config";
 
 const router = httpRouter();
+const encoder = new TextEncoder();
 const stages = new Set(["researching", "writing", "narrating", "scoring", "mixing", "quality_check"]);
 const isStage = (x: unknown): x is Infer<typeof activeStatus> => typeof x === "string" && stages.has(x);
 type Payload = Record<string, unknown>;
@@ -16,11 +18,16 @@ async function digest(s: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
-async function authorized(req: Request) {
-  const secret = process.env.WORKER_API_KEY;
+function bearerToken(req: Request) {
   const authorization = req.headers.get("Authorization") ?? "";
-  if (!secret || secret.length < 32 || !authorization.startsWith("Bearer ") || authorization.length > 4096) return false;
-  const [expected, actual] = await Promise.all([digest(secret), digest(authorization.slice(7))]);
+  if (authorization.length > 4096 || !authorization.startsWith("Bearer ")) return null;
+  const token = authorization.slice(7);
+  return token && !/\s/.test(token) ? token : null;
+}
+async function authorized(req: Request, secret: string) {
+  const token = bearerToken(req);
+  if (!token) return false;
+  const [expected, actual] = await Promise.all([digest(secret), digest(token)]);
   let difference = 0;
   for (let i = 0; i < expected.length; i++) difference |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
   return difference === 0;
@@ -42,13 +49,29 @@ function resultResponse(result: string) {
   return response(200, { ok: true });
 }
 
+router.route({
+  path: "/worker/health",
+  method: "GET",
+  handler: httpAction(async () => {
+    try {
+      workerApiKey();
+      r2Config();
+      return response(200, { ok: true });
+    } catch {
+      return response(503, { error: "Backend unavailable" });
+    }
+  }),
+});
+
 for (const endpoint of ["claim", "progress", "heartbeat", "complete", "fail"] as const) {
   router.route({ path: `/worker/${endpoint}`, method: "POST", handler: httpAction(async (ctx, req) => {
-    if (!await authorized(req)) return response(401, { error: "Unauthorized" });
+    let secret: string;
+    try { secret = workerApiKey(); } catch { return response(503, { error: "Backend unavailable" }); }
+    if (!await authorized(req, secret)) return response(401, { error: "Unauthorized" });
     let body: unknown;
     try {
       const raw = await req.text();
-      if (raw.length > 16_384) return response(400, { error: "Invalid payload" });
+      if (encoder.encode(raw).byteLength > 16_384) return response(400, { error: "Invalid payload" });
       body = JSON.parse(raw);
     } catch { return response(400, { error: "Invalid payload" }); }
     if (!isObject(body)) return response(400, { error: "Invalid payload" });

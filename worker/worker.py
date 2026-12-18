@@ -59,8 +59,10 @@ class Settings:
     @classmethod
     def from_env(cls, env):
         worker_key = required(env, "WORKER_API_KEY")
-        if len(worker_key) < 32:
-            raise ConfigurationError("WORKER_API_KEY must contain at least 32 characters")
+        if len(worker_key) < 32 or len(worker_key) > 4096:
+            raise ConfigurationError("WORKER_API_KEY must contain 32-4096 characters")
+        if any(character.isspace() for character in worker_key):
+            raise ConfigurationError("WORKER_API_KEY must not contain whitespace")
         worker_id = required(env, "WORKER_ID")
         if len(worker_id) > 200:
             raise ConfigurationError("WORKER_ID is too long")

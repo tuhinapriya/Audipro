@@ -1,4 +1,6 @@
-# Fablet iOS project
+# Audipro: Fablet iOS client
+
+Audipro is an end-to-end audiobook production prototype. This repository's native iOS client is named Fablet; it works with the accompanying Convex backend and Python production worker.
 
 Open [Fablet.xcodeproj](Fablet.xcodeproj) in **Xcode 16 or later**, select the shared **Fablet** scheme, and choose an iOS 17+ iPhone simulator or a signed iPhone. Resolve packages when prompted, then use Product → Build or Product → Test. The app uses Swift 5 language mode (Xcode's `SWIFT_VERSION = 5.0`, including Swift 5.9 syntax); Xcode 16 is required for filesystem-synchronized groups and the Auth0 integration's Swift 6 package manifest. The Convex package itself requires Swift tools 5.10. No Xcode project generator is required.
 
@@ -33,3 +35,9 @@ xcodebuild -project Fablet.xcodeproj -scheme Fablet -destination 'platform=iOS S
 The simulator can exercise interface and repository behavior but cannot establish real background playback, lock-screen controls, audio interruptions, routing, or behavior under device lock. Verify those on a signed physical iPhone with a real completed production and valid playback URLs. Live authentication, backend authorization, worker processing, expiring URL refresh, and actual audio delivery require separately configured services and are not covered by these demo tests. The form and backend both count UTF-16 code units for prompt validation.
 
 This project was assembled without full Xcode; package resolution, compilation, signing, and tests have not been verified here.
+
+## Engineering references
+
+- System architecture and validation map: [`docs/architecture.md`](docs/architecture.md)
+- Backend contract and operational limits: [`convex/README.md`](convex/README.md)
+- Worker runtime behavior and constraints: [`worker/README.md`](worker/README.md)

@@ -1,6 +1,6 @@
 # Fablet Convex backend
 
-This is the backend only. The authoritative consumer and worker contract is in the project plan. Convex is the sole job queue. Functions live in `functions/`; this package directory is the Convex project root. Do not run the Convex CLI from the parent directory. The checked-in `_generated` TypeScript files are bootstrap bindings; the Convex CLI regenerates them for the selected deployment.
+This directory contains the Audipro backend and the authoritative API and queue implementation for the native app and production worker. Convex is the sole job queue. Functions live in `functions/`; this package directory is the Convex project root. Do not run the Convex CLI from the parent directory. See [`../docs/architecture.md`](../docs/architecture.md) for the system flow and the sections below for the operational contract. The checked-in `_generated` TypeScript files are bootstrap bindings; the Convex CLI regenerates them for the selected deployment.
 
 ## Install and deploy
 
@@ -15,7 +15,7 @@ This is the backend only. The authoritative consumer and worker contract is in t
 | ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `AUTH_ISSUER`          | For consumer access         | Exact HTTPS OIDC issuer URL; it must expose discovery and signing keys.                                  |
 | `AUTH_AUDIENCE`        | For consumer access         | Exact intended JWT `aud` for this application.                                                           |
-| `WORKER_API_KEY`       | For worker calls            | Shared random secret, at least 32 characters; generate at least 256 bits with a secure random generator. |
+| `WORKER_API_KEY`       | For worker calls            | Shared random secret, 32-4096 characters with no whitespace; generate at least 256 bits with a secure random generator. |
 | `R2_ACCOUNT_ID`        | For completion and playback | Cloudflare's 32-hex-character account ID.                                                                |
 | `R2_BUCKET`            | For completion and playback | Private R2 bucket name.                                                                                  |
 | `R2_ACCESS_KEY_ID`     | For completion and playback | R2 S3 credential with read/HEAD access to the bucket.                                                    |
@@ -28,6 +28,8 @@ Configure the R2 bucket as private, with a server credential restricted to read/
 ## Worker integration
 
 All requests are POST JSON with `Authorization: Bearer <WORKER_API_KEY>`. Claim returns HTTP 204 when empty, otherwise a 256-bit random lease token. Claim is a single transactional mutation, leases last 10 minutes, and heartbeats renew them. Report progress as real milestones in the documented 0–100 range; progress cannot decrease within an attempt. Only the current unexpired token can update or fail a job. A one-minute cron processes up to 100 expired leases per run: the first expiration requeues with progress reset; the second marks the job failed. Owner-initiated retry resets the attempt counter.
+
+`GET /worker/health` performs strict environment validation (`WORKER_API_KEY`, `R2_*`) and returns `200 {"ok":true}` only when worker-facing backend configuration is ready. It returns 503 when configuration is invalid, and worker endpoints return 503 for server misconfiguration instead of implying credential failures.
 
 On completion, the backend checks the manifest key prefix and rejects path traversal, then HEADs both objects for nonzero size using R2 credentials. It rechecks the lease in the same transaction as publication. A repeated completion succeeds only with the same manifest and the same completing lease token. Missing/empty objects produce 409; storage/configuration outages produce 503. Bad payloads produce 400, invalid worker auth 401, unknown jobs 404, and stale leases or invalid state 409. The worker's error details remain internal; users see a generic safe failure message. Lease tokens and worker credentials must not be embedded in the app.
 
@@ -43,3 +45,4 @@ R2 HEAD only verifies object existence and nonzero length at the time of the che
 - There is no per-user quota or production budget. Restrict signups and monitor usage before connecting paid generation services.
 - The backend enforces nondecreasing percentage within an attempt, but does not enforce stage ordering or reserve 100% for completion. Workers must report truthful stages and percentages.
 - Worker request bodies are size-checked after buffering. Apply upstream request limits before exposing this service broadly.
+- Request size limits are enforced on UTF-8 bytes (16 KiB), including multi-byte Unicode payloads.

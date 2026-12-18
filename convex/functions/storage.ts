@@ -3,14 +3,11 @@ import { GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
+import { r2Config } from "./config";
 
 function storage() {
-  const { R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
-  if (!R2_ACCOUNT_ID || !/^[a-f0-9]{32}$/i.test(R2_ACCOUNT_ID) || !R2_BUCKET || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
-    throw new Error("R2 storage is not configured");
-  }
-  return { bucket: R2_BUCKET, client: new S3Client({ region: "auto", endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY } }) };
+  const { bucket, endpoint, credentials } = r2Config();
+  return { bucket, client: new S3Client({ region: "auto", endpoint, credentials }) };
 }
 export const verifyAssets = internalAction({
   args: { audio: v.string(), cover: v.string() },

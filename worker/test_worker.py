@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import worker
-from worker_api import APIError, LeaseLost, PayloadRejected, WorkerAPI
+from worker_api import APIError, LeaseLost, PayloadRejected, WorkerAPI, utf16_length, utf8_size
 
 
 class APIClientTests(unittest.TestCase):
@@ -80,10 +80,27 @@ class APIClientTests(unittest.TestCase):
             api.post("test", {"text": "é😀"})
             self.assertIn("é😀".encode(), request.call_args.args[0].data)
             request.reset_mock()
-            api.post("test", {"text": "😀" * 8186})
+
+            count = 4096
+            while utf8_size(json.dumps({"text": "😀" * count}, ensure_ascii=False)) > 16384:
+                count -= 1
+            while utf8_size(json.dumps({"text": "😀" * (count + 1)}, ensure_ascii=False)) <= 16384:
+                count += 1
+
+            api.post("test", {"text": "😀" * count})
             with self.assertRaises(PayloadRejected):
-                api.post("test", {"text": "😀" * 8187})
+                api.post("test", {"text": "😀" * (count + 1)})
             self.assertEqual(request.call_count, 1)
+
+    def test_unicode_boundary_regression_uses_utf8_bytes_not_utf16_units(self):
+        api = WorkerAPI("https://example.test/worker", "secret")
+        payload = {"text": "😀" * 4094}
+        raw = json.dumps(payload, ensure_ascii=False)
+        self.assertLessEqual(utf16_length(raw), 16384)
+        self.assertGreater(utf8_size(raw), 16384)
+        with patch.object(api.opener, "open") as request, self.assertRaises(PayloadRejected):
+            api.post("test", payload)
+        request.assert_not_called()
 
     def test_http_400_is_definite_rejection(self):
         api = WorkerAPI("https://example.test/worker", "secret")
@@ -148,6 +165,10 @@ class ValidationTests(unittest.TestCase):
                           ("WORKER_BASE_URL", "https://example.test"), ("OPENAI_API_KEY", "")):
             with self.subTest(name=name), self.assertRaises(worker.ConfigurationError):
                 worker.Settings.from_env({**self.env, name: bad})
+        with self.assertRaises(worker.ConfigurationError):
+            worker.Settings.from_env({**self.env, "WORKER_API_KEY": "x" * 4097})
+        with self.assertRaises(worker.ConfigurationError):
+            worker.Settings.from_env({**self.env, "WORKER_API_KEY": "x" * 31 + " "})
 
     def test_job_validation(self):
         worker.validate_job(self.job)
