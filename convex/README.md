@@ -1,6 +1,6 @@
 # Fablet Convex backend
 
-This is the backend only. The authoritative consumer and worker contract is in the project plan. Convex is the sole job queue. Functions live in `functions/`; this package directory is the Convex project root. Do not run the Convex CLI from the parent directory. The checked-in `_generated` TypeScript files are bootstrap bindings; the Convex CLI regenerates them for the selected deployment.
+This directory contains the Audipro backend and the authoritative API and queue implementation for the native app and production worker. Convex is the sole job queue. Functions live in `functions/`; this package directory is the Convex project root. Do not run the Convex CLI from the parent directory. See [`../docs/architecture.md`](../docs/architecture.md) for the system flow and the sections below for the operational contract. The checked-in `_generated` TypeScript files are bootstrap bindings; the Convex CLI regenerates them for the selected deployment.
 
 ## Install and deploy
 
