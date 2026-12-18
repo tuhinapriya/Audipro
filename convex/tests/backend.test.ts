@@ -38,9 +38,21 @@ beforeEach(() => {
   process.env.R2_SECRET_ACCESS_KEY = "test";
   headLength = 10;
 });
-afterEach(() => { delete process.env.WORKER_API_KEY; });
+afterEach(() => {
+  delete process.env.WORKER_API_KEY;
+  delete process.env.R2_ACCOUNT_ID;
+  delete process.env.R2_BUCKET;
+  delete process.env.R2_ACCESS_KEY_ID;
+  delete process.env.R2_SECRET_ACCESS_KEY;
+});
 
 describe("consumer and worker contract", () => {
+  test("health reports configuration readiness", async () => {
+    const s = setup();
+    expect((await s.t.fetch("/worker/health", { method: "GET" })).status).toBe(200);
+    delete process.env.R2_ACCOUNT_ID;
+    expect((await s.t.fetch("/worker/health", { method: "GET" })).status).toBe(503);
+  });
   test("requires identity, enforces ownership, defaults, validation and ordering", async () => {
     const s = setup();
     await expect(s.t.mutation(api.productions.create, { prompt: "a valid long prompt" })).rejects.toThrow("Authentication required");
@@ -55,6 +67,9 @@ describe("consumer and worker contract", () => {
   });
   test("authenticates worker, claims oldest, handles progress, heartbeat and safe failure", async () => {
     const s = setup();
+    delete process.env.WORKER_API_KEY;
+    expect((await s.post("claim", { worker_id: "x" })).status).toBe(503);
+    process.env.WORKER_API_KEY = secret;
     expect((await s.post("claim", { worker_id: "x" }, "wrong")).status).toBe(401);
     expect((await s.post("claim", {})).status).toBe(400);
     expect((await s.post("claim", { worker_id: "x" })).status).toBe(204);
@@ -115,5 +130,18 @@ describe("consumer and worker contract", () => {
     const urls = await s.alice.action(api.productions.getPlaybackUrl, { id: a.id });
     expect(urls.audio_url).toContain("master.mp3");
     await expect(s.bob.action(api.productions.getPlaybackUrl, { id: a.id })).rejects.toThrow();
+  });
+  test("rejects payloads by UTF-8 byte limit", async () => {
+    const s = setup(), a = await createAndClaim(s);
+    const manifestPayload = {
+      title: "Title",
+      description: "😀".repeat(4_000),
+      duration_seconds: 600,
+      audio_object_key: `productions/${a.id}/master.mp3`,
+      cover_object_key: `productions/${a.id}/cover.webp`,
+      mime_type: "audio/mpeg",
+    };
+    const result = await s.post("complete", { job_id: a.id, lease_token: a.lease_token, manifest: manifestPayload });
+    expect(result.status).toBe(400);
   });
 });

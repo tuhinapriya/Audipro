@@ -33,3 +33,9 @@ xcodebuild -project Fablet.xcodeproj -scheme Fablet -destination 'platform=iOS S
 The simulator can exercise interface and repository behavior but cannot establish real background playback, lock-screen controls, audio interruptions, routing, or behavior under device lock. Verify those on a signed physical iPhone with a real completed production and valid playback URLs. Live authentication, backend authorization, worker processing, expiring URL refresh, and actual audio delivery require separately configured services and are not covered by these demo tests. The form and backend both count UTF-16 code units for prompt validation.
 
 This project was assembled without full Xcode; package resolution, compilation, signing, and tests have not been verified here.
+
+## Engineering references
+
+- System architecture and validation map: [`docs/architecture.md`](docs/architecture.md)
+- Backend contract and operational limits: [`convex/README.md`](convex/README.md)
+- Worker runtime behavior and constraints: [`worker/README.md`](worker/README.md)
