@@ -1,43 +1,97 @@
-# Audipro: Fablet iOS client
+# Audipro
 
-Audipro is an end-to-end audiobook production prototype. This repository's native iOS client is named Fablet; it works with the accompanying Convex backend and Python production worker.
+**A prompt-to-audiobook production prototype.**
 
-Open [Fablet.xcodeproj](Fablet.xcodeproj) in **Xcode 16 or later**, select the shared **Fablet** scheme, and choose an iOS 17+ iPhone simulator or a signed iPhone. Resolve packages when prompted, then use Product → Build or Product → Test. The app uses Swift 5 language mode (Xcode's `SWIFT_VERSION = 5.0`, including Swift 5.9 syntax); Xcode 16 is required for filesystem-synchronized groups and the Auth0 integration's Swift 6 package manifest. The Convex package itself requires Swift tools 5.10. No Xcode project generator is required.
+Audipro explores the product path from a narrative prompt in the native Fablet iOS client to a queued, worker-driven audio pipeline and private playback. The value proposition is coordinated production: submit one prompt, track progress, inspect the resulting record, and—after a configured live deployment—access privately stored media without exposing storage credentials to the app.
 
-The synchronized Fablet folder includes Swift files and resources recursively, including additions under App, Models, Services, and Features. The source Info plist is excluded from resource copying and processed by Xcode instead. Configuration templates at the root or under App are excluded from target membership to avoid colliding with the generated resources below; do not add other resources with those same names.
+The current client accepts a narrative prompt, not a manuscript file upload. The repository demonstrates the production contract and local interface; it does not claim a verified end-to-end production service.
+
+## Validation status
+
+- **Backend and worker tests:** checked-in unit/type checks cover the queue contract, lease handling, validation, and worker behavior with local mocks.
+- **iOS coverage:** XCTest/XCUITest targets are included, but full package resolution, compilation, signing, and test execution require a Mac with full Xcode and were not verified during repository assembly.
+- **Demo mode:** creates local, queued-only records and does **not** process jobs or provide generated playback.
+- **Not verified here:** real provider calls, a deployed Convex/Auth0 environment, object storage, signed playback, end-to-end worker publication, or physical-device audio behavior.
+
+## System flow
+
+```mermaid
+flowchart LR
+    Fablet[Fablet iOS app] -->|submit narrative prompt + authenticated identity| Convex[Convex queue]
+    Convex -->|lease one job + heartbeat| Worker[Python production worker]
+    Worker -->|progress + completion manifest| Convex
+    Worker -->|MP3 + cover| Storage[(Private object storage)]
+    Convex -->|verify completion + issue signed URLs| Fablet
+    Storage -->|signed GET playback| Fablet
+```
+
+1. Fablet submits a narrative prompt and creates a production record through Convex in live mode.
+2. Convex owns the queue and leases one job at a time to the worker.
+3. The worker generates narration, assembles MP3 audio, creates a cover, and uploads private objects.
+4. Convex checks the completion manifest and object presence before publishing a completed record.
+5. Fablet requests short-lived playback URLs; credentials and URLs remain outside the source bundle.
+
+## Repository components
+
+- **[Fablet iOS client](Fablet.xcodeproj):** SwiftUI interface with local Demo mode and an Auth0-backed Convex live mode.
+- **[Convex backend](convex/README.md):** production lifecycle, validation, authenticated access, worker leases, completion checks, and signed playback.
+- **[Python worker](worker/README.md):** research/writing/narration pipeline, FFmpeg assembly, progress reporting, and private storage uploads.
+- **[Architecture notes](docs/architecture.md):** component boundaries, data flow, reliability constraints, and validation map.
+
+## Production boundaries
+
+The worker retrieves short Wikipedia extracts, asks an OpenAI-compatible model to draft narration, synthesizes speech, and assembles audio. It does **not** perform independent fact checking, editorial review, rights review, listening review, music, or sound effects. Generated content and titles can be inaccurate and require review before sharing.
+
+Private storage is part of the design, but the current fixed-key storage contract does not guarantee immutable audio against a stale or compromised worker. Review the backend's [storage limitation](convex/README.md#important-storage-limitation) before any adversarial or multi-worker use.
+
+## Run the validations
+
+Backend:
+
+```sh
+cd convex
+npm ci
+npm run typecheck
+npm test
+```
+
+Worker (requires Python 3.10+):
+
+```sh
+cd worker
+python3 -m pip install -r requirements.txt
+python3 -m unittest -v test_worker
+```
+
+The worker's FFmpeg test skips when FFmpeg or ffprobe is unavailable. These tests do not call external providers, deploy services, or validate storage credentials. CI runs the backend and worker checks on Linux with Node 22 and Python 3.11; see [the workflow](.github/workflows/ci.yml).
+
+## Build the iOS app
+
+Open [Fablet.xcodeproj](Fablet.xcodeproj) in **Xcode 16 or later**, select the shared **Fablet** scheme, and choose an iOS 17+ iPhone simulator on Apple silicon or a signed iPhone. Resolve Swift packages when prompted, then use Product → Build or Product → Test. The project uses Swift 5 language mode and filesystem-synchronized groups.
+
+For a command-line test on a Mac with full Xcode:
+
+```sh
+xcodebuild -project Fablet.xcodeproj -scheme Fablet \
+  -destination 'platform=iOS Simulator,name=iPhone 16' test
+```
+
+Use Demo mode with a blank deployment URL for local UI behavior. Demo creations are persisted locally and remain queued; do not treat them as proof of backend processing. A simulator cannot validate background playback, lock-screen controls, audio interruptions, device routing, signing, or device-lock behavior.
 
 ## Configuration and signing
 
-In the **Fablet target → Build Settings**, set these user-defined settings separately for Debug and Release as needed:
+Public app settings are entered in the **Fablet target → Build Settings**:
 
-| Build setting               | Meaning                                                                |
-| --------------------------- | ---------------------------------------------------------------------- |
-| `CONVEX_DEPLOYMENT_URL`     | HTTPS deployment URL. Leave blank for the local demo repository.       |
-| `AUTH0_DOMAIN`              | Auth0 tenant domain, without scheme, for live mode.                    |
-| `AUTH0_CLIENT_ID`           | Auth0 native application client ID, for live mode.                     |
-| `PRODUCT_BUNDLE_IDENTIFIER` | Replace the example identifier with your own, especially for a device. |
-| `DEVELOPMENT_TEAM`          | Select your signing team in Signing & Capabilities for device builds.  |
+| Build setting               | Meaning                                                          |
+| --------------------------- | ---------------------------------------------------------------- |
+| `CONVEX_DEPLOYMENT_URL`     | HTTPS Convex deployment URL; leave blank for local Demo mode     |
+| `AUTH0_DOMAIN`              | Auth0 tenant domain without a scheme, for live mode              |
+| `AUTH0_CLIENT_ID`           | Auth0 native application client ID, for live mode                |
+| `PRODUCT_BUNDLE_IDENTIFIER` | Replace the example identifier, especially for device builds     |
+| `DEVELOPMENT_TEAM`          | Select the signing team for physical-device builds                |
 
-Use Xcode's build settings editor for URLs (an xcconfig file interprets `//` as a comment unless escaped). The processed Info plist contains these public configuration values. A build phase reads it and writes the bundled configuration resources expected by the current app: `FABLET_CONVEX_URL` in FabletConfig and `Domain`/`ClientId` in Auth0. Empty deployment selects demo mode; a nonempty valid HTTPS URL plus Auth0 values selects live mode. Configure the matching native application and callback/logout URLs in Auth0 and its identity provider in Convex. The app URL scheme is its bundle identifier; changing it requires updating the registered Auth0 URLs. Never put worker API keys, storage credentials, client secrets, or other secrets in build settings or the app bundle.
+Set these separately for Debug and Release as needed. The build generates bundled configuration resources; an empty deployment intentionally selects Demo mode. A nonempty invalid URL or incomplete Auth0 configuration fails rather than silently falling back to Demo.
 
-Dependencies are pinned to ConvexMobile 0.8.2, ConvexAuth0 0.4.0, and Auth0 2.17.0. ConvexAuth0 0.4.0 declares Convex 0.8.x and Auth0 2.17.0. The Convex binary at 0.8.2 includes an **arm64 iOS simulator** slice and an arm64 device slice, but no x86_64 simulator slice; use Apple silicon for simulator builds.
+See [the app integration notes](Fablet/App/README.md) for callback URLs and package compatibility, [the backend setup](convex/README.md) for Auth0/worker/R2 deployment, and [the worker setup](worker/README.md) for provider and storage environment variables. Keep worker API keys, provider keys, storage credentials, client secrets, tokens, and signed URLs out of the app bundle and repository.
 
-## Tests and limits
-
-The shared scheme includes hosted XCTest and XCUITest targets. Tests cover input boundaries, UTF-16 length, model wire decoding and presentation fallbacks, plus navigation, form validation and a demo creation flow. UI tests require the Debug deployment URL to be blank, so they run in demo mode without signing in or sending jobs to a real backend. The creation test saves a queued item in the app's local demo store; it does not clean up existing local data. Use a dedicated simulator or delete the app afterward for isolation. Demo mode does not process jobs or provide playable media.
-
-For a command-line test on a Mac with full Xcode installed, choose an available iPhone simulator name and run:
-
-```sh
-xcodebuild -project Fablet.xcodeproj -scheme Fablet -destination 'platform=iOS Simulator,name=iPhone 16' test
-```
-
-The simulator can exercise interface and repository behavior but cannot establish real background playback, lock-screen controls, audio interruptions, routing, or behavior under device lock. Verify those on a signed physical iPhone with a real completed production and valid playback URLs. Live authentication, backend authorization, worker processing, expiring URL refresh, and actual audio delivery require separately configured services and are not covered by these demo tests. The form and backend both count UTF-16 code units for prompt validation.
-
-This project was assembled without full Xcode; package resolution, compilation, signing, and tests have not been verified here.
-
-## Engineering references
-
-- System architecture and validation map: [`docs/architecture.md`](docs/architecture.md)
-- Backend contract and operational limits: [`convex/README.md`](convex/README.md)
-- Worker runtime behavior and constraints: [`worker/README.md`](worker/README.md)
+The project declares no verified live production deployment. Treat any generated audio, provider output, and externally served media as unvalidated until the relevant credentials, deployment, and device-specific tests are completed.
